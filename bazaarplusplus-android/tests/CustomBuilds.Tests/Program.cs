@@ -14,6 +14,19 @@ void Reject(Action action, string message)
     { checks++; return; }
     throw new Exception(message);
 }
+var favoriteSwipe = new FavoriteSwipe(7, 100, 100, 240);
+Check(!favoriteSwipe.Move(7, 100, 100), "Tap stays native");
+Check(!favoriteSwipe.Move(7, 110, 179), "Short upward drag");
+Check(favoriteSwipe.Move(7, 110, 180), "One third of the initial card height");
+Check(!favoriteSwipe.Move(7, 110, 220), "Open only once");
+foreach (var (finger, x, y) in new[] { (8, 100, 200), (7, 150, 105), (7, 100, 70), (7, 10, 180) })
+{
+    var rejected = new FavoriteSwipe(7, 100, 100, 240);
+    Check(!rejected.Move(finger, x, y) && rejected.Finished, "Reject changed finger or wrong direction");
+    Check(!rejected.Move(7, 100, 220), "Rejected gesture stays cancelled");
+}
+Check(new FavoriteSwipe(7, 100, 100, 120).Move(7, 95, 140), "Scale with card height");
+
 Check(CustomBuildViewport.IsFullyVisible(0, 250, 0, 820), "First row fits at scroll start");
 Check(CustomBuildViewport.IsFullyVisible(500, 250, 0, 820), "Third complete row fits");
 Check(!CustomBuildViewport.IsFullyVisible(750, 250, 0, 820), "Partial bottom row cannot leak native art");
