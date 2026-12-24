@@ -60,7 +60,7 @@ public sealed class AndroidHistoryPanel(IntPtr pointer) : MonoBehaviour(pointer)
 
     private Page CurrentPage => _kind == PageKind.Runs ? _runs : _battles;
     private static HistoryScope? Scope => AndroidRunObserver.Instance?.Session.Scope;
-    private static string? AccountId => HistorySessionCore.NormalizeId(ClientCache.Profile?.HasData == true ? ClientCache.Profile.Value?.AccountId.ToString() : null);
+    private static string? AccountId => AndroidHistoryAccount.Current;
     private static string ScopeKey => Scope is { } scope ? scope.SessionId + ":" + AccountId : "";
     private static bool Combat => AndroidRunObserver.CurrentPhase() is HistoryPhase.Combat or HistoryPhase.PvpCombat;
 

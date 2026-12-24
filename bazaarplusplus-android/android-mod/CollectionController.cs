@@ -615,9 +615,10 @@ public sealed class CollectionController(IntPtr pointer) : MonoBehaviour(pointer
         if (!Services.TryGet<AssetLoader>(out var loader) || loader == null) return;
         _pendingVersion = _requestVersion;
         _pendingTemplate = _requested.Value;
-        _pendingInstance = AndroidCardVariants.CreateInstance(_catalog.Template(_pendingTemplate), _previewTier, _enchantment);
+        var template = _catalog.Template(_pendingTemplate);
+        _pendingInstance = AndroidCardVariants.CreateInstance(template, _previewTier, _enchantment);
         _requestCancellation = new Il2CppSystem.Threading.CancellationTokenSource();
-        _pendingPreview = loader.GenerateUICard(_previewHost, _requestCancellation.Token, _catalog.Template(_pendingTemplate));
+        _pendingPreview = loader.GenerateUICard(_previewHost, _requestCancellation.Token, template, _pendingInstance);
         Plugin.PluginLog?.LogInfo($"[BPP][Android] event=android.collection.preview_started template_id={_requested}");
     }
 

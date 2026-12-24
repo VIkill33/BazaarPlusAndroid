@@ -16,7 +16,7 @@
 放入本地缓存。任何依赖无法校验都会终止构建。
 构建结束再次核对 APK 内框架、运行时、插件及全部 Unity 依赖的实际内容。
 
-游戏 13084 所需的 Unity `6000.3.27f2` 依赖目前从 Unity 官方 Android 支持包
+游戏 13084 与 13659 共用的 Unity `6000.3.27f2` 依赖目前从 Unity 官方 Android 支持包
 `compatibility.json.sourceArchive` 提取。该版本尚无 FusionCore.UnityDependencies 发布附件，
 因此本版本的三个依赖没有可直接下载的单文件 URL；构建前须将已校验的文件按 SHA-256
 命名放入 `artifacts/launcher-dependencies/`，缺少时构建会明确失败。当前工作机缓存

@@ -119,7 +119,7 @@ public sealed class AndroidRunObserver(IntPtr pointer) : MonoBehaviour(pointer)
     {
         var phase = CurrentPhase();
         var run = Data.Run;
-        var account = ClientCache.Profile?.HasData == true ? ClientCache.Profile.Value?.AccountId.ToString() : null;
+        var account = AndroidHistoryAccount.Current;
         var hero = run?.Player?.Hero.ToString();
         if (hero == "Common") hero = null;
         var identity = _continuity.Resolve(account, AppState._cachedRunInitialized?.RunId, phase,

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 namespace BazaarPlusPlus.Android
 {
+    internal static class AndroidHistoryAccount { internal static string? Current; }
     internal static class Plugin { internal const string Version="test"; internal static LogStub? PluginLog=>null; }
     internal sealed class LogStub { internal void LogWarning(string value) {} internal void LogInfo(string value) {} }
     internal static class AndroidBattleCapture { internal static void WarmOne() {} }
@@ -33,9 +34,7 @@ namespace TheBazaar
     internal sealed class Run { internal uint Day=1,Hour=3,Victories=0,Losses=0; internal Player? Player=new(); internal string PlayMode="Unranked"; }
     internal sealed class Player { internal string Hero="Pygmalien"; }
     internal static class Data { internal static Run? Run; }
-    internal sealed class ProfileData { internal Guid AccountId; }
-    internal sealed class Profile { internal bool HasData=true; internal ProfileData? Value=new(); }
-    internal static class ClientCache { internal static Profile? Profile; }
+
 }
 namespace TheBazaar.Localization { internal static class NotoFontFallbackRuntime { internal static object? _loadedSansPrimary=new(); } }
 namespace Il2CppSystem { public sealed class Type {} }

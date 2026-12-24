@@ -165,7 +165,7 @@ internal sealed class AndroidMonsterCardGallery
                     var template = Data.GetStatic()?.GetCardById(request.Instance.TemplateId)?.TryCast<TCardBase>();
                     if (template == null) { request.Ready = true; continue; }
                     request.Cancellation = new Il2CppSystem.Threading.CancellationTokenSource();
-                    request.Creation = loader.GenerateUICard(request.Host, request.Cancellation.Token, template);
+                    request.Creation = loader.GenerateUICard(request.Host, request.Cancellation.Token, template, request.Instance);
                     continue;
                 }
                 if (request.Card == null && request.Creation.IsCompleted)
