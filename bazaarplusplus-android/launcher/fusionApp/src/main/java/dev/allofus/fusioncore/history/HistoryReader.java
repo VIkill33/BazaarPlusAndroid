@@ -36,7 +36,7 @@ public final class HistoryReader {
         private final String value;
         private Scope(String clause, String value) { this.clause = clause; this.value = value; }
         public static Scope launcher() { return new Scope("1=1", null); }
-        public static Scope account(String accountId) { return new Scope("s.account_key=?", uuid(accountId)); }
+        public static Scope account(String accountId) { return new Scope("s.account_key=?", HistoryStore.accountKey(accountId)); }
         public static Scope pending(String sessionId) { return new Scope("s.account_key IS NULL AND s.pending_session=?", uuid(sessionId)); }
     }
 

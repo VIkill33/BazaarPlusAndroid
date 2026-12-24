@@ -85,8 +85,9 @@ internal sealed class AndroidBuildCandidates
                 if (template == null) { request.Ready = true; continue; }
                 if (request.Creation == null)
                 {
+                    request.Instance = AndroidCardVariants.CreateInstance(template, template.StartingTier, null);
                     request.Cancellation = new Il2CppSystem.Threading.CancellationTokenSource();
-                    request.Creation = loader.GenerateUICard(request.Host, request.Cancellation.Token, template);
+                    request.Creation = loader.GenerateUICard(request.Host, request.Cancellation.Token, template, request.Instance);
                     continue;
                 }
                 if (request.Card == null && request.Creation.IsCompleted)
@@ -109,7 +110,6 @@ internal sealed class AndroidBuildCandidates
                     request.Card.gameObject.SetActive(true);
                     PrepareLayoutSize(request.Card);
                     request.Card.Resize();
-                    request.Instance = AndroidCardVariants.CreateInstance(template, template.StartingTier, null);
                     request.Setup = request.Card.SetUp(template, false, request.Instance,
                         request.Cancellation!.Token);
                 }

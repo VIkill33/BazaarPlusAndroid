@@ -296,7 +296,8 @@ internal sealed class AndroidHistoryFormation
         }
         var host = NativeUi.Rect("OwnedHistoricalPreview",request.Box,new(0,Caption / request.Height),Vector2.one);
         request.NativeRoot = host.gameObject; request.NativeRoot.transform.SetAsFirstSibling();
-        request.Cancellation = new(); request.Creation = loader.GenerateUICard(host,request.Cancellation.Token,template);
+        request.Cancellation = new();
+        request.Creation = loader.GenerateUICard(host, request.Cancellation.Token, template, request.Instance);
     }
     private static void Fit(Preview request)
     {

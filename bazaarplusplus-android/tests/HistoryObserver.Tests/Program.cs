@@ -2,8 +2,8 @@ using BazaarPlusPlus.Android;
 using System.Text.Json;
 using TheBazaar;
 
-var account=Guid.NewGuid(); var run=Guid.NewGuid().ToString(); var local=Guid.NewGuid().ToString();
-ClientCache.Profile=new Profile { Value=new ProfileData { AccountId=account } };
+var run=Guid.NewGuid().ToString(); var local=Guid.NewGuid().ToString();
+AndroidHistoryAccount.Current="123456789";
 Data.Run=new Run(); AppState.CurrentState=new State("ChoiceState"); AppState._cachedRunInitialized=new Initialized(run);
 var observer=new AndroidRunObserver(IntPtr.Zero);
 observer.Update();
@@ -17,7 +17,7 @@ var duplicate=observer.Begin("message",HistoryPhase.PvpCombat,new {},new {},1,3)
 Expect(ReferenceEquals(first,duplicate),"Duplicate original must track its successful retry task using the original ticket");
 opening.Completion.SetResult(JsonSerializer.SerializeToElement(new {state="recorded"})); await Pump();
 // Finish during the 0.5s poll interval after a native account/run switch.
-ClientCache.Profile.Value!.AccountId=Guid.NewGuid(); AppState._cachedRunInitialized=new Initialized(Guid.NewGuid().ToString());
+AndroidHistoryAccount.Current="987654321"; AppState._cachedRunInitialized=new Initialized(Guid.NewGuid().ToString());
 Data.Run.Victories=9; Data.Run.Day=10;
 observer.Complete(first,"Player","Opponent",true);
 Expect(!AndroidHistoryBridge.Calls.Any(call=>call.Request.GetProperty("op").GetString()=="resolveBattle"),"Old task cannot read new account's progress before the periodic identity poll");
@@ -48,7 +48,7 @@ while(AndroidHistoryBridge.Calls.TryDequeue(out var remaining)) remaining.Comple
 
 // The ending screen can outlive both Data.Run and the game's initialization cache.
 var endingAccount=Guid.NewGuid(); var endingRun=Guid.NewGuid().ToString();
-ClientCache.Profile.Value.AccountId=endingAccount;
+AndroidHistoryAccount.Current=endingAccount.ToString();
 Data.Run=new Run {Day=7,Hour=6,Victories=2,Losses=6};
 AppState.CurrentState=new State("ChoiceState"); AppState._cachedRunInitialized=new Initialized(endingRun);
 observer=new AndroidRunObserver(IntPtr.Zero); observer.Update();
@@ -93,7 +93,7 @@ Expect(new HistoryRunContinuity().Resolve(endingAccount.ToString(),endingRun,His
     "An ending without a previous reliable observation cannot invent a binding");
 // A purchase can precede the asynchronous run-binding acknowledgement.
 Data.Run=new Run(); AppState.CurrentState=new State("EncounterState");
-ClientCache.Profile.Value.AccountId=Guid.NewGuid(); AppState._cachedRunInitialized=new Initialized(Guid.NewGuid().ToString());
+AndroidHistoryAccount.Current=Guid.NewGuid().ToString(); AppState._cachedRunInitialized=new Initialized(Guid.NewGuid().ToString());
 observer=new AndroidRunObserver(IntPtr.Zero); observer.Update(); initial=Take("observeRun");
 var fact=new PurchaseFact("not-a-uuid",Guid.NewGuid().ToString(),"Test card","Item","Gold",uint.MaxValue);
 observer.Purchase(fact);
@@ -117,7 +117,7 @@ await Pump();
 // A scope change before binding must not transfer a queued fact to the next account.
 UnityEngine.Time.realtimeSinceStartup=0; AppState.CurrentState=new State("ChoiceState");
 observer=new AndroidRunObserver(IntPtr.Zero); observer.Update(); initial=Take("observeRun"); observer.Purchase(fact);
-ClientCache.Profile.Value.AccountId=Guid.NewGuid(); AppState._cachedRunInitialized=new Initialized(Guid.NewGuid().ToString());
+AndroidHistoryAccount.Current=Guid.NewGuid().ToString(); AppState._cachedRunInitialized=new Initialized(Guid.NewGuid().ToString());
 observer.Observe(); var switched=Take("observeRun"); Bound(initial,local); Bound(switched,Guid.NewGuid().ToString()); await Pump();
 checkpoint=Take("observeRun"); Bound(checkpoint,local); await Pump();
 Expect(!AndroidHistoryBridge.Calls.Any(c=>c.Request.GetProperty("op").GetString()=="recordPurchase"),"Unbound old-account purchase is never attached to the new account");

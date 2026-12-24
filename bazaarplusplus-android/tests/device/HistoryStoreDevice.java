@@ -53,7 +53,12 @@ public final class HistoryStoreDevice {
         if (args.length == 2) { transactionDeath(root, args[1]); return; }
         if (root.exists() || !root.mkdirs()) throw new IllegalStateException("Verifier directory must be new");
         terminalProgress(new File(root, "terminal"));
-        String session = id(), account = id(), nativeRun = id(), checkpoint = id();
+        String session = id(), account = "9223372036854775807", nativeRun = id(), checkpoint = id();
+        HistoryReader.Scope.account(account);
+        for (String invalid : new String[] {"0", "-1", "01", "+1", "9223372036854775808"}) {
+            try { HistoryReader.Scope.account(invalid); throw new AssertionError("Invalid account accepted"); }
+            catch (IllegalArgumentException expected) { }
+        }
         String localRun;
         try (HistoryAccessLock lease = HistoryAccessLock.acquire(root); HistoryStore store = store(root, session);
              SQLiteDatabase inspect = SQLiteDatabase.openDatabase(database(root).getPath(), null, SQLiteDatabase.OPEN_READWRITE, HistoryStore.PRESERVE_CORRUPTION)) {

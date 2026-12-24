@@ -127,7 +127,7 @@ final class HistoryStore implements AutoCloseable {
             epoch = requestedEpoch;
             lastObservation = nonnegative(request, "observationSequence");
             lastObservationPayload = request.toString();
-            boundAccount = nullableUuid(request, "accountId");
+            boundAccount = nullableAccount(request);
             boundNativeRun = nullableUuid(request, "nativeRunId");
             boundRun = response.has("runId") ? response.getString("runId") : null;
         }
@@ -157,7 +157,7 @@ final class HistoryStore implements AutoCloseable {
     }
 
     private JSONObject observe(JSONObject request, long requestedEpoch) throws Exception {
-        String account = nullableUuid(request, "accountId");
+        String account = nullableAccount(request);
         String nativeRun = nullableUuid(request, "nativeRunId");
         if (requestedEpoch < epoch) return state("stale");
         long observationSequence = nonnegative(request, "observationSequence");
@@ -394,6 +394,19 @@ final class HistoryStore implements AutoCloseable {
             if (!id.toString().equals(value.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException();
             return id.toString();
         } catch (IllegalArgumentException error) { throw new JSONException("Expected a nonzero UUID"); }
+    }
+    static String accountKey(String value) {
+        if (value == null) throw new IllegalArgumentException("Missing history account");
+        if (value.matches("[1-9][0-9]{0,18}")) {
+            Long.parseLong(value); // Reject values outside the SDK's signed 64-bit range.
+            return value;
+        }
+        try { return uuid(value); }
+        catch (JSONException invalid) { throw new IllegalArgumentException("Invalid history account"); }
+    }
+    private static String nullableAccount(JSONObject request) throws JSONException {
+        String raw = optional(request, "accountId", 36);
+        return raw == null ? null : accountKey(raw);
     }
     private static String nullableUuid(JSONObject value, String key) throws JSONException {
         String raw = optional(value, key, 36); return raw == null ? null : uuid(raw);

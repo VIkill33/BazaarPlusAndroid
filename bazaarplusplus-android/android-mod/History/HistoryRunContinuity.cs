@@ -11,7 +11,7 @@ internal sealed class HistoryRunContinuity
 
     internal HistoryRunObservation Resolve(string? accountId, string? cachedRunId, HistoryPhase phase, HistoryProgress? nativeProgress)
     {
-        var account = HistorySessionCore.NormalizeId(accountId);
+        var account = HistorySessionCore.NormalizeAccount(accountId);
         var cachedRun = HistorySessionCore.NormalizeId(cachedRunId);
         if (_lastReliable != null && (account != _lastReliable.AccountId
             || (cachedRun != null && cachedRun != _lastReliable.NativeRunId) || phase == HistoryPhase.Unknown))

@@ -4,6 +4,12 @@ var account = Guid.NewGuid().ToString("D");
 var otherAccount = Guid.NewGuid().ToString("D");
 var run = Guid.NewGuid().ToString("D");
 var core = new HistorySessionCore(Guid.NewGuid().ToString("D"));
+var sdk = new HistorySessionCore(Guid.NewGuid().ToString());
+var sdkScope = sdk.Observe("9223372036854775807", run, HistoryPhase.Choice);
+Expect(sdkScope.Confirmed && sdkScope.AccountId == "9223372036854775807", "SDK account retains all digits");
+Expect(!sdk.Observe("42", "42", HistoryPhase.Choice).Confirmed, "Run IDs must still be UUIDs");
+foreach (var bad in new[] { "0", "-1", "+1", "01", " 1", "9223372036854775808", "1.0" })
+    Expect(!sdk.Observe(bad, run, HistoryPhase.Choice).Confirmed, "Invalid SDK account rejected");
 var pending = core.Observe(Guid.Empty.ToString(), run, HistoryPhase.Choice);
 Expect(!pending.Confirmed && !core.ConfirmBinding(pending, false), "All-zero account must remain unconfirmed");
 Expect(core.Begin("one", HistoryPhase.PvpCombat, 1, 3).Decision == HistoryCaptureDecision.AwaitingIdentity,

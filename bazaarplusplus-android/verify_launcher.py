@@ -13,6 +13,11 @@ from build_launcher import verify_bundled_inputs
 from inspect_game import find_adb, run, select_device
 
 
+def missing_plugin_members(log):
+    return [line for line in log.splitlines() if "[BPP][Android]" in line and
+            any(error in line for error in ("MissingMethodException", "MissingFieldException", "TypeLoadException"))]
+
+
 def main():
     root = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
@@ -48,6 +53,9 @@ def main():
         loaded = json.loads(run(command + ["shell", "cat", target + "/bpp-launch-loaded.json"]))
         checksum = run(command + ["shell", "sha256sum", target + "/plugins/BazaarPlusPlus.Android.dll"]).split()[0]
         log = run(command + ["shell", "cat", target + "/LogOutput.log"])
+        marker = "event=android.launcher.loaded session=" + request["session"]
+        _, found, session_log = log.rpartition(marker)
+        missing = missing_plugin_members(session_log)
         checks.update({
             "newSession": request["startedAt"] >= args.not_before_ms,
             "sessionMatches": request["session"] == loaded["session"],
@@ -55,7 +63,8 @@ def main():
             "allPluginDigestsMatch": request["sha256"] == loaded["sha256"] == checksum == release["plugin"]["sha256"],
             "ackAfterStart": loaded["loadedAt"] >= request["startedAt"],
             "loaded": loaded["loaded"] is True,
-            "currentSessionEvent": "event=android.launcher.loaded session=" + request["session"] in log,
+            "currentSessionEvent": bool(found),
+            "noLoggedPluginApiMismatch": bool(found) and not missing,
             "pluginEntryEvent": "event=android.mod.loaded" in log,
             "generatedGameProxyPresent": run(command + ["shell", "test", "-f", target + "/interop/TheBazaarRuntime.dll", "&&", "echo", "present"]) == "present",
         })
@@ -64,7 +73,7 @@ def main():
         events = [line for line in log.splitlines() if any(event in line for event in (
             "event=android.mod.loaded", "event=android.launcher.loaded", "event=android.collection.ui_ready"))]
         args.output.mkdir(parents=True, exist_ok=True)
-        (args.output / "launcher-events.log").write_text("\n".join(events) + "\n")
+        (args.output / "launcher-events.log").write_text("\n".join(events + missing) + "\n")
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "verification.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n")
     with (args.output / "screen.png").open("wb") as out:

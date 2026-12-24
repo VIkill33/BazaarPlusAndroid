@@ -2,8 +2,8 @@
   "schema": 1,
   "game": {
     "package": "com.tempogames.thebazaar",
-    "versionCode": 13084,
-    "versionName": "1.0.13084-production-android-4670b82d",
+    "versionCode": 13659,
+    "versionName": "1.0.13659-production-android-df7d0f55",
     "unity": "6000.3.27f2",
     "abi": "arm64-v8a",
     "validation": "android-14-launch-and-plugin-load-verified; gameplay-pending"

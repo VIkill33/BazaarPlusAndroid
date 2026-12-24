@@ -169,8 +169,13 @@ internal sealed class AndroidBuildBoard
                 if (template == null) { request.Ready = true; continue; }
                 if (request.Creation == null)
                 {
+                    var enchantment = Enum.TryParse<EEnchantmentType>(request.Item.Enchantment, true, out var parsed)
+                        ? parsed : (EEnchantmentType?)null;
+                    // The analyzer stores tiers as 1..5; native ETier uses 0..4.
+                    request.Instance = AndroidCardVariants.CreateInstance(template,
+                        (ETier)(request.Item.Tier - 1), enchantment);
                     request.Cancellation = new Il2CppSystem.Threading.CancellationTokenSource();
-                    request.Creation = loader.GenerateUICard(request.Host, request.Cancellation.Token, template);
+                    request.Creation = loader.GenerateUICard(request.Host, request.Cancellation.Token, template, request.Instance);
                     continue;
                 }
                 if (request.Card == null && request.Creation.IsCompleted)
@@ -186,11 +191,6 @@ internal sealed class AndroidBuildBoard
                     // enchant/upgrade preview observer as if this were a real item.
                     NativePreviewTooltips.Suppress(request.Card);
                     NativeCardFit.Attach(request.Card, request.Host);
-                    var enchantment = Enum.TryParse<EEnchantmentType>(request.Item.Enchantment, true, out var parsed)
-                        ? parsed : (EEnchantmentType?)null;
-                    // The analyzer stores tiers as 1..5; native ETier uses 0..4.
-                    request.Instance = AndroidCardVariants.CreateInstance(template,
-                        (ETier)(request.Item.Tier - 1), enchantment);
                     request.Setup = request.Card.SetUp(template, false, request.Instance, request.Cancellation!.Token);
                 }
                 if (request.Setup is { IsCompleted: true } && !request.Ready)

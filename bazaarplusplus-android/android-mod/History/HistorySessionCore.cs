@@ -38,7 +38,7 @@ internal sealed class HistorySessionCore
 
     internal HistoryScope Observe(string? accountId, string? nativeRunId, HistoryPhase phase)
     {
-        var account = NormalizeId(accountId);
+        var account = NormalizeAccount(accountId);
         var run = NormalizeId(nativeRunId);
         if (_scope == null || _scope.AccountId != account || _scope.NativeRunId != run)
         {
@@ -80,7 +80,7 @@ internal sealed class HistorySessionCore
     {
         foreach (var item in evidence)
         {
-            if (NormalizeId(item.AccountId) is not { } account || NormalizeId(item.NativeRunId) is not { } run
+            if (NormalizeAccount(item.AccountId) is not { } account || NormalizeId(item.NativeRunId) is not { } run
                 || string.IsNullOrWhiteSpace(item.MessageId) || item.MessageId.Length > 128)
                 throw new ArgumentException("Invalid persisted opening evidence", nameof(evidence));
             // A conflicting short ID is still evidence of ambiguity, never permission to replace a row.
@@ -134,6 +134,15 @@ internal sealed class HistorySessionCore
 
     internal static bool IsCheckpoint(HistoryPhase phase) => phase is HistoryPhase.Choice
         or HistoryPhase.Encounter or HistoryPhase.Loot or HistoryPhase.LevelUp;
+
+    internal static string? NormalizeAccount(string? value)
+    {
+        if (value is { Length: 36 }) return NormalizeId(value);
+        return value is { Length: > 0 and <= 19 } && value[0] != '0'
+            && long.TryParse(value, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            && value == id.ToString(System.Globalization.CultureInfo.InvariantCulture) ? value : null;
+    }
 
     internal static string? NormalizeId(string? value) => Guid.TryParse(value, out var id) && id != Guid.Empty
         ? id.ToString("D") : null;

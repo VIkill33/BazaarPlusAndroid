@@ -16,6 +16,7 @@ internal sealed class AndroidHistoryFrameRender : IDisposable
     private const int MaxEdge = 512;
     private readonly TCardBase _template;
     private readonly ETier _tier;
+    private readonly TCardInstance _instance;
     private readonly GameObject _root;
     private readonly Il2CppSystem.Threading.CancellationTokenSource _cancellation = new();
     private NativeCreation? _creation;
@@ -25,6 +26,7 @@ internal sealed class AndroidHistoryFrameRender : IDisposable
     internal AndroidHistoryFrameRender(TCardBase template, ETier tier)
     {
         _template = template; _tier = tier;
+        _instance = AndroidCardVariants.CreateInstance(template, tier, null);
         _root = new GameObject("BPP.HistoryFrameExport", new Il2CppSystem.Type[] { Il2CppInterop.Runtime.Il2CppType.Of<RectTransform>() });
         UnityEngine.Object.DontDestroyOnLoad(_root);
     }
@@ -33,14 +35,14 @@ internal sealed class AndroidHistoryFrameRender : IDisposable
     internal byte[]? Step(AssetLoader loader)
     {
         if (_card == null && _creation == null)
-            _creation = loader.GenerateUICard(_root.transform, _cancellation.Token, _template);
+            _creation = loader.GenerateUICard(_root.transform, _cancellation.Token, _template, _instance);
         if (_creation != null)
         {
             if (!_creation.IsCompleted) return null;
             var creation = _creation; _creation = null;
             if (creation.IsFaulted || creation.IsCanceled || creation.Result == null) throw new InvalidOperationException("Native frame preview unavailable");
             _card = creation.Result;
-            _setup = _card.SetUp(_template, false, AndroidCardVariants.CreateInstance(_template, _tier, null), _cancellation.Token);
+            _setup = _card.SetUp(_template, false, _instance, _cancellation.Token);
             return null;
         }
         if (_setup != null)
