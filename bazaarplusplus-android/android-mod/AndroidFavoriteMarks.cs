@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 namespace BazaarPlusPlus.Android;
 
 // Flags offered cards (shop, rewards, events) that belong to a starred custom build with
-// one gem per card, split into one band per build colour. Screen-space only: game-owned card objects are never touched.
+// a pulsing line inside the top border. Game-owned card objects are never touched.
 public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer)
 {
     // Indexed by CustomBuildStore.StarColor; the build list paints each starred row with the same colour.
@@ -20,7 +20,7 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
         new(1f, .78f, .30f, 1), new(.35f, .75f, 1f, 1), new(.45f, .90f, .50f, 1),
         new(1f, .50f, .75f, 1), new(.72f, .55f, 1f, 1), new(1f, .55f, .40f, 1),
     };
-    private const int MaxGemsPerCard = 3;
+    private const int MaxColorsPerCard = 3;
     private static bool _stale = true;
 
     // Call after any change to the saved builds.
@@ -29,10 +29,12 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
     private readonly CustomBuildStore _store = new(AndroidCustomBuildPanel.StorePath);
     private readonly Dictionary<Guid, (CustomBuild Build, int Number)[]> _stars = new();
     private readonly List<(CardController Card, Guid Template, int[] Colors)> _targets = new();
-    private readonly List<RectTransform> _gems = new();
-    private sealed class Hit(RectTransform root)
+    private sealed class Hit(RectTransform root, RawImage line, Texture2D texture)
     {
         internal readonly RectTransform Root = root;
+        internal readonly RawImage Line = line;
+        internal readonly Texture2D Texture = texture;
+        internal int[] Palette = Array.Empty<int>();
         internal CardController? Card;
         internal Guid Template;
         internal IntPtr PressedCard;
@@ -77,7 +79,6 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
             _popup.Close();
             _targets.Clear();
             foreach (var hit in _hits) hit.Root.gameObject.SetActive(false);
-            foreach (var gem in _gems) if (gem != null) gem.gameObject.SetActive(false);
             if (_failures >= 3) enabled = false;
         }
     }
@@ -116,7 +117,7 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
                 if (item == null || !_stars.TryGetValue(Guid.Parse(item.TemplateId.ToString()), out var builds)) continue;
                 var controller = lookup.GetCardController(card!)?.TryCast<CardController>();
                 if (controller != null) _targets.Add((controller, Guid.Parse(item.TemplateId.ToString()),
-                    builds.Select(entry => CustomBuildStore.StarColor(entry.Build.Star!.Value)).Distinct().Take(MaxGemsPerCard).ToArray()));
+                    builds.Select(entry => CustomBuildStore.StarColor(entry.Build.Star!.Value)).Distinct().Take(MaxColorsPerCard).ToArray()));
             }
         }
         if (_targets.Count == _shown) return;
@@ -126,46 +127,33 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
 
     private void Draw()
     {
-        var used = 0;
+        var pulse = .82f + .18f * Mathf.Sin(Time.realtimeSinceStartup * Mathf.PI);
         var hits = 0;
         foreach (var (card, template, colors) in _targets)
         {
             if (card == null) continue;
             var bounds = AndroidHoldPreviewVisuals.CardBounds(card);
             if (!bounds.HasValue) continue;
-            var size = Mathf.Clamp(bounds.Value.height * .16f, 18, 46);
-            var dpi = Screen.dpi > 0 ? Screen.dpi : 160;
-            // About 8 mm wide and 10 mm tall for a fingertip, never wider than the card.
-            var wide = Mathf.Min(Mathf.Max(size * 2, dpi * .32f), bounds.Value.width);
-            var tall = Mathf.Min(Mathf.Max(size * 2, dpi * .4f), Screen.height - bounds.Value.yMax);
-            // Sit wholly above the card's top edge: a miss toward the card hits this area or the table,
-            // never the card collider, so it cannot select or buy. Fall back to the corner when the card touches the screen top.
-            var above = tall >= size * 1.5f;
-            var corner = above
-                ? new Vector2(bounds.Value.xMin + wide / 2, bounds.Value.yMax + tall / 2)
-                : new Vector2(bounds.Value.xMin, bounds.Value.yMax);
-            var gem = Gem(used++);
-            gem.sizeDelta = new Vector2(size, size);
-            gem.anchoredPosition = corner;
-            var bands = gem.GetChild(0);
-            for (var index = 0; index < bands.childCount; index++)
-            {
-                var band = bands.GetChild(index).GetComponent<RectTransform>();
-                var shown = index < colors.Length;
-                band.gameObject.SetActive(shown);
-                if (!shown) continue;
-                band.anchorMin = new Vector2((float)index / colors.Length, 0);
-                band.anchorMax = new Vector2((float)(index + 1) / colors.Length, 1);
-                band.GetComponent<Image>().color = Colors[colors[index]];
-            }
-            gem.gameObject.SetActive(true);
+            var box = bounds.Value;
             var hit = HitArea(hits++);
             hit.Card = card;
             hit.Template = template;
-            // The corner fallback keeps the old half-card limit so the card body stays tappable.
-            var reach = Mathf.Min(Mathf.Max(size * 2, dpi * .32f), bounds.Value.width * .5f);
-            hit.Root.sizeDelta = above ? new Vector2(wide, tall) : new Vector2(reach, reach);
-            hit.Root.anchoredPosition = corner;
+
+            // Centre the glow 9% below the top. Even its soft outer edge clears the frame.
+            var height = box.height * .10f;
+            var bottom = box.yMax - box.height * .14f;
+            var dpi = Screen.dpi > 0 ? Screen.dpi : 160;
+            // Extend upwards for fingertip taps, leaving the rest of the card playable.
+            var touchHeight = Mathf.Max(height, Mathf.Min(dpi * .4f, Screen.height - bottom));
+            hit.Root.sizeDelta = new Vector2(box.width, touchHeight);
+            hit.Root.anchoredPosition = new Vector2(box.center.x, bottom + touchHeight / 2);
+            hit.Line.rectTransform.sizeDelta = new Vector2(box.width * .88f, height);
+            if (!hit.Palette.SequenceEqual(colors))
+            {
+                PaintLine(hit.Texture, colors);
+                hit.Palette = colors;
+            }
+            hit.Line.color = new Color(1, 1, 1, pulse);
             hit.Root.gameObject.SetActive(true);
         }
         for (var index = hits; index < _hits.Count; index++)
@@ -173,17 +161,35 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
             _hits[index].PressedCard = IntPtr.Zero;
             _hits[index].Root.gameObject.SetActive(false);
         }
-        for (var index = used; index < _gems.Count; index++) _gems[index].gameObject.SetActive(false);
     }
 
     private Hit HitArea(int index)
     {
+        if (_root == null)
+        {
+            var canvas = new GameObject("BPP.FavoriteMarksCanvas", new Il2CppSystem.Type[] { Il2CppType.Of<RectTransform>() });
+            DontDestroyOnLoad(canvas);
+            var overlay = canvas.AddComponent<Canvas>();
+            overlay.renderMode = RenderMode.ScreenSpaceOverlay;
+            // Above the table, below every plugin panel. Only line hit areas receive touches.
+            overlay.sortingOrder = 5;
+            canvas.AddComponent<GraphicRaycaster>();
+            _root = canvas.GetComponent<RectTransform>();
+        }
         while (_hits.Count <= index)
         {
             var rect = NativeUi.Rect("BPP.FavoriteMarkHit", _root!, Vector2.zero, Vector2.zero);
-            var hit = new Hit(rect);
+            var bottom = new Vector2(.5f, 0);
+            var line = NativeUi.Rect("Glow", rect, bottom, bottom);
+            line.pivot = bottom;
+            var glow = line.gameObject.AddComponent<RawImage>();
+            glow.raycastTarget = false;
+            var texture = new Texture2D(Width, Height, TextureFormat.RGBA32, false)
+                { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            glow.texture = texture;
+            var hit = new Hit(rect, glow, texture);
             var image = rect.gameObject.AddComponent<Image>();
-            image.color = new Color(0, 0, 0, .01f);
+            image.color = Color.clear;
             image.raycastTarget = true;
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
@@ -243,36 +249,35 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
     {
         _popup.Close();
         _targets.Clear();
-        foreach (var gem in _gems) if (gem != null) gem.gameObject.SetActive(false);
         foreach (var hit in _hits) if (hit.Root != null) hit.Root.gameObject.SetActive(false);
     }
 
-    private RectTransform Gem(int index)
+    private const int Width = 128;
+    private const int Height = 32;
+
+    // Only palette changes repaint the pooled texture. Animation changes UI opacity.
+    private static void PaintLine(Texture2D texture, int[] palette)
     {
-        if (_root == null)
+        var pixels = new Color[Width * Height];
+        for (var x = 0; x < Width; x++)
         {
-            var canvas = new GameObject("BPP.FavoriteMarksCanvas", new Il2CppSystem.Type[] { Il2CppType.Of<RectTransform>() });
-            DontDestroyOnLoad(canvas);
-            var overlay = canvas.AddComponent<Canvas>();
-            overlay.renderMode = RenderMode.ScreenSpaceOverlay;
-            // Above the table, below every plugin panel. Only flag hit areas receive touches.
-            overlay.sortingOrder = 5;
-            canvas.AddComponent<GraphicRaycaster>();
-            _root = canvas.GetComponent<RectTransform>();
+            var u = x / (Width - 1f);
+            var fade = Mathf.SmoothStep(0, 1, Mathf.Min(u, 1 - u) / .18f);
+            var position = Mathf.Clamp(u * palette.Length - .5f, 0, palette.Length - 1);
+            var left = Mathf.FloorToInt(position);
+            var right = Mathf.Min(left + 1, palette.Length - 1);
+            var tint = Color.Lerp(Colors[palette[left]], Colors[palette[right]], position - left);
+            for (var y = 0; y < Height; y++)
+            {
+                var distance = Mathf.Abs(2f * y / (Height - 1) - 1);
+                var core = 1 - Mathf.SmoothStep(0, 1, (distance - .10f) / .12f);
+                var glow = .72f * (1 - distance) * (1 - distance);
+                var color = Color.Lerp(tint, Color.white, .28f * core);
+                color.a = fade * Mathf.Lerp(glow, 1, core);
+                pixels[y * Width + x] = color;
+            }
         }
-        while (_gems.Count <= index)
-        {
-            // A dark-rimmed square turned 45 degrees: readable on any card art without a font glyph or sprite.
-            var gem = NativeUi.Rect("BPP.FavoriteMark", _root, Vector2.zero, Vector2.zero);
-            gem.localRotation = Quaternion.Euler(0, 0, 45);
-            var rim = gem.gameObject.AddComponent<Image>();
-            rim.color = new Color(.05f, .03f, .07f, .95f);
-            rim.raycastTarget = false;
-            var bands = NativeUi.Rect("Gem", gem, Vector2.zero, Vector2.one, new Vector2(3, 3), new Vector2(-3, -3));
-            for (var band = 0; band < MaxGemsPerCard; band++)
-                NativeUi.Rect("Band", bands, Vector2.zero, Vector2.one).gameObject.AddComponent<Image>().raycastTarget = false;
-            _gems.Add(gem);
-        }
-        return _gems[index];
+        texture.SetPixels(pixels);
+        texture.Apply(false);
     }
 }
