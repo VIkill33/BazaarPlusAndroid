@@ -4,7 +4,7 @@ using TheBazaar;
 using TheBazaar.UI;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Events;
+using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 
@@ -29,18 +29,16 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
     private readonly CustomBuildStore _store = new(AndroidCustomBuildPanel.StorePath);
     private readonly Dictionary<Guid, (CustomBuild Build, int Number)[]> _stars = new();
     private readonly List<(CardController Card, Guid Template, int[] Colors)> _targets = new();
-    private sealed class Hit(RectTransform root, RawImage line, Texture2D texture)
+    private sealed class Mark(RawImage line, Texture2D texture)
     {
-        internal readonly RectTransform Root = root;
         internal readonly RawImage Line = line;
         internal readonly Texture2D Texture = texture;
         internal int[] Palette = Array.Empty<int>();
-        internal CardController? Card;
-        internal Guid Template;
-        internal IntPtr PressedCard;
-        internal Guid PressedTemplate;
     }
-    private readonly List<Hit> _hits = new();
+    private readonly List<Mark> _marks = new();
+    private FavoriteSwipe? _swipe;
+    private IntPtr _pressedCard;
+    private Guid _pressedTemplate;
     private readonly AndroidFavoriteBuildPopup _popup = new();
     private string[] _selection = Array.Empty<string>();
     private IntPtr _state;
@@ -55,7 +53,7 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
     {
         try
         {
-            if (_stale) { _popup.Close(); Reload(); }
+            if (_stale) { _swipe = null; _popup.Close(); Reload(); }
             var hidden = _stars.Count == 0 || AndroidBuildPanelController.AnyOpen || CollectionController.AnyOpen
                 || AndroidHistoryPanel.AnyOpen || AndroidHoldPreview.Active;
             if (_popup.IsOpen && (hidden || !SameSelection())) _popup.Close();
@@ -70,6 +68,8 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
                 _nextMatch = Time.realtimeSinceStartup + .25f;
                 Match();
             }
+            if (_targets.Count == 0) _swipe = null;
+            else TrackSwipe();
             Draw();
         }
         catch (Exception error)
@@ -78,7 +78,8 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
             Plugin.PluginLog?.LogError($"[BPP][Android] event=android.favorite_marks.failed count={_failures} exception={error}");
             _popup.Close();
             _targets.Clear();
-            foreach (var hit in _hits) hit.Root.gameObject.SetActive(false);
+            _swipe = null;
+            foreach (var mark in _marks) mark.Line.gameObject.SetActive(false);
             if (_failures >= 3) enabled = false;
         }
     }
@@ -125,45 +126,103 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
         Plugin.PluginLog?.LogInfo($"[BPP][Android] event=android.favorite_marks.matched offered={offered?.Count ?? 0} marked={_shown}");
     }
 
+    // Observe the native card drag without placing a button over the card.
+    private void TrackSwipe()
+    {
+        var screen = Touchscreen.current;
+        if (screen == null) { _swipe = null; return; }
+        var touch = screen.primaryTouch;
+        if (!touch.press.isPressed && !touch.press.wasReleasedThisFrame) { _swipe = null; return; }
+        if (_swipe == null && !touch.press.wasPressedThisFrame) return;
+        var id = touch.touchId.ReadValue();
+        var position = touch.position.ReadValue();
+        foreach (var contact in screen.touches)
+        {
+            if (contact.press.isPressed && contact.touchId.ReadValue() != id)
+            {
+                _swipe = null;
+                return;
+            }
+        }
+        if (touch.press.wasPressedThisFrame)
+        {
+            _swipe = null;
+            BeginSwipe(id, touch.startPosition.ReadValue());
+        }
+        if (_swipe == null) return;
+        if (touch.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Canceled)
+        {
+            _swipe = null;
+            return;
+        }
+        var open = _swipe.Move(id, position.x, position.y);
+        if (_swipe.Finished || !touch.press.isPressed) _swipe = null;
+        if (!open || !SameSelection() || !_stars.TryGetValue(_pressedTemplate, out var builds)) return;
+        Match();
+        foreach (var target in _targets)
+        {
+            if (target.Card == null || target.Card.Pointer != _pressedCard || target.Template != _pressedTemplate) continue;
+            _popup.Open(_pressedTemplate, builds);
+            break;
+        }
+        if (_popup.IsOpen) _targets.Clear();
+    }
+
+    private void BeginSwipe(int id, Vector2 start)
+    {
+        var events = EventSystem.current;
+        if (events == null) return;
+        var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
+        events.RaycastAll(new PointerEventData(events) { pointerId = id, position = start }, results);
+        // A menu or tooltip in front of a card owns the gesture.
+        foreach (var result in results)
+        {
+            if (result.gameObject == null || result.gameObject.name == "BPP.MonsterBackdrop") continue;
+            var card = result.gameObject.GetComponentInParent<CardController>();
+            if (card == null) return;
+            foreach (var target in _targets)
+            {
+                if (target.Card == null || target.Card.Pointer != card.Pointer) continue;
+                var box = AndroidHoldPreviewVisuals.CardBounds(card);
+                if (!box.HasValue) return;
+                _pressedCard = card.Pointer;
+                _pressedTemplate = target.Template;
+                _selection = Selection();
+                _state = Data.CurrentState?.Pointer ?? IntPtr.Zero;
+                _player = Data.Run?.Player?.Pointer ?? IntPtr.Zero;
+                _scene = SceneManager.GetActiveScene().handle;
+                _swipe = new FavoriteSwipe(id, start.x, start.y, box.Value.height);
+                return;
+            }
+            return;
+        }
+    }
+
     private void Draw()
     {
         var pulse = .82f + .18f * Mathf.Sin(Time.realtimeSinceStartup * Mathf.PI);
-        var hits = 0;
-        foreach (var (card, template, colors) in _targets)
+        var used = 0;
+        foreach (var (card, _, colors) in _targets)
         {
             if (card == null) continue;
             var bounds = AndroidHoldPreviewVisuals.CardBounds(card);
             if (!bounds.HasValue) continue;
             var box = bounds.Value;
-            var hit = HitArea(hits++);
-            hit.Card = card;
-            hit.Template = template;
-
-            // Centre the glow 9% below the top. Even its soft outer edge clears the frame.
-            var height = box.height * .10f;
-            var bottom = box.yMax - box.height * .14f;
-            var dpi = Screen.dpi > 0 ? Screen.dpi : 160;
-            // Extend upwards for fingertip taps, leaving the rest of the card playable.
-            var touchHeight = Mathf.Max(height, Mathf.Min(dpi * .4f, Screen.height - bottom));
-            hit.Root.sizeDelta = new Vector2(box.width, touchHeight);
-            hit.Root.anchoredPosition = new Vector2(box.center.x, bottom + touchHeight / 2);
-            hit.Line.rectTransform.sizeDelta = new Vector2(box.width * .88f, height);
-            if (!hit.Palette.SequenceEqual(colors))
+            var mark = GetMark(used++);
+            mark.Line.rectTransform.sizeDelta = new Vector2(box.width * .88f, box.height * .10f);
+            mark.Line.rectTransform.anchoredPosition = new Vector2(box.center.x, box.yMax - box.height * .09f);
+            if (!mark.Palette.SequenceEqual(colors))
             {
-                PaintLine(hit.Texture, colors);
-                hit.Palette = colors;
+                PaintLine(mark.Texture, colors);
+                mark.Palette = colors;
             }
-            hit.Line.color = new Color(1, 1, 1, pulse);
-            hit.Root.gameObject.SetActive(true);
+            mark.Line.color = new Color(1, 1, 1, pulse);
+            mark.Line.gameObject.SetActive(true);
         }
-        for (var index = hits; index < _hits.Count; index++)
-        {
-            _hits[index].PressedCard = IntPtr.Zero;
-            _hits[index].Root.gameObject.SetActive(false);
-        }
+        for (var index = used; index < _marks.Count; index++) _marks[index].Line.gameObject.SetActive(false);
     }
 
-    private Hit HitArea(int index)
+    private Mark GetMark(int index)
     {
         if (_root == null)
         {
@@ -171,64 +230,21 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
             DontDestroyOnLoad(canvas);
             var overlay = canvas.AddComponent<Canvas>();
             overlay.renderMode = RenderMode.ScreenSpaceOverlay;
-            // Above the table, below every plugin panel. Only line hit areas receive touches.
+            // Above the table, below every plugin panel.
             overlay.sortingOrder = 5;
-            canvas.AddComponent<GraphicRaycaster>();
             _root = canvas.GetComponent<RectTransform>();
         }
-        while (_hits.Count <= index)
+        while (_marks.Count <= index)
         {
-            var rect = NativeUi.Rect("BPP.FavoriteMarkHit", _root!, Vector2.zero, Vector2.zero);
-            var bottom = new Vector2(.5f, 0);
-            var line = NativeUi.Rect("Glow", rect, bottom, bottom);
-            line.pivot = bottom;
+            var line = NativeUi.Rect("BPP.FavoriteGlow", _root!, Vector2.zero, Vector2.zero);
             var glow = line.gameObject.AddComponent<RawImage>();
             glow.raycastTarget = false;
             var texture = new Texture2D(Width, Height, TextureFormat.RGBA32, false)
                 { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             glow.texture = texture;
-            var hit = new Hit(rect, glow, texture);
-            var image = rect.gameObject.AddComponent<Image>();
-            image.color = Color.clear;
-            image.raycastTarget = true;
-            var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = image;
-            button.transition = Selectable.Transition.None;
-            var trigger = rect.gameObject.AddComponent<EventTrigger>();
-            var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-            down.callback.AddListener(DelegateSupport.ConvertDelegate<UnityAction<BaseEventData>>((BaseEventData _) =>
-            {
-                hit.PressedCard = hit.Card?.Pointer ?? IntPtr.Zero;
-                hit.PressedTemplate = hit.Template;
-            }));
-            trigger.triggers.Add(down);
-            button.onClick.AddListener(DelegateSupport.ConvertDelegate<UnityAction>(() =>
-            {
-                if (hit.Card == null || hit.PressedCard == IntPtr.Zero || hit.PressedCard != hit.Card.Pointer
-                    || hit.PressedTemplate != hit.Template || !_stars.TryGetValue(hit.Template, out var builds)) return;
-                // Match once more at release: a removed offer must not open stale data.
-                var selected = Data.CurrentState?.SelectionSet;
-                var lookup = Data.CardAndSkillLookup;
-                var present = false;
-                if (selected != null && lookup != null)
-                    for (var i = 0; i < selected.Count; i++)
-                    {
-                        var card = Data.GetCard(selected[i]);
-                        if (card != null && lookup.GetCardController(card)?.Pointer == hit.PressedCard) { present = true; break; }
-                    }
-                hit.PressedCard = IntPtr.Zero;
-                if (!present) return;
-                _selection = Selection();
-                _state = Data.CurrentState?.Pointer ?? IntPtr.Zero;
-                _player = Data.Run?.Player?.Pointer ?? IntPtr.Zero;
-                _scene = SceneManager.GetActiveScene().handle;
-                _popup.Open(hit.Template, builds);
-                _targets.Clear();
-                Draw();
-            }));
-            _hits.Add(hit);
+            _marks.Add(new Mark(glow, texture));
         }
-        return _hits[index];
+        return _marks[index];
     }
 
     private static string[] Selection()
@@ -249,7 +265,8 @@ public sealed class AndroidFavoriteMarks(IntPtr pointer) : MonoBehaviour(pointer
     {
         _popup.Close();
         _targets.Clear();
-        foreach (var hit in _hits) if (hit.Root != null) hit.Root.gameObject.SetActive(false);
+        _swipe = null;
+        foreach (var mark in _marks) if (mark.Line != null) mark.Line.gameObject.SetActive(false);
     }
 
     private const int Width = 128;
